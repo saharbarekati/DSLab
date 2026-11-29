@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mih-reverse-image-search"
+version = "0.1.0"
+description = "Layer 1: Coarse Candidate Filtering in Hamming Space via Multi-Index Hashing (MIH)"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-v"

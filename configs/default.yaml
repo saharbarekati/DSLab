@@ -1,0 +1,77 @@
+# =============================================================================
+# Layer 1: Coarse Candidate Filtering (Hamming Space) via Multi-Index Hashing
+# Paper Reference: Figure 1 & Sections 4-6 (Strictly Layer 1 Only)
+# =============================================================================
+
+hash:
+  # Total perceptual hash bit-length (q-bit ISCC Image-Code digest stored as np.uint64)
+  q: 64
+  # Primary extractor: "iscc_image_v0" (ISO 24138 64-bit DCT soft-hash)
+  # Optional ablations: "dwt_svd_itq", "radon_itq"
+  method: "iscc_image_v0"
+  iscc:
+    # ISO 24138 image normalization parameters
+    resize_dim: 32
+    trim_borders: true
+  # Multiprocessing worker count for offline hash extraction (null = os.cpu_count())
+  num_workers: 8
+  batch_size: 4096
+
+mih:
+  # Number of disjoint contiguous substrings (m) and substring bit-width (s)
+  # Invariant: q == m * s (64 == 4 * 16), giving 2^16 = 65,536 buckets per table
+  m: 4
+  s: 16
+  # Layer 1 Hamming distance threshold (tau_1); Pigeonhole sub-radius r' = floor(tau_1 / m)
+  tau_1: 10
+  # Storage layout hint for sparse direct-address tables ("csr" = flat NumPy arrays)
+  storage_format: "csr"
+
+paths:
+  # Root directory of the ImageNet corpus (organized by WordNet synset folders)
+  imagenet_root: "data/imagenet"
+  # WordNet hierarchy / synset taxonomy file for disjoint subtree sampling
+  wordnet_hierarchy: "data/wordnet_is_a.txt"
+  # Directory where Offline Phase writes serialized artifacts and Online Phase loads them
+  artifacts_dir: "artifacts"
+  # Canonical artifact filenames inside artifacts_dir
+  hashes_file: "hashes_uint64.npy"
+  metadata_file: "image_records.jsonl"
+  mih_tables_file: "mih_tables_csr.npz"
+  index_manifest_file: "index_manifest.json"
+  # Output directory for synthetic benchmark images and evaluation reports
+  benchmarks_dir: "artifacts/benchmarks"
+
+baselines:
+  linear_scan:
+    chunk_size: 262144
+  hamming_lsh:
+    num_tables: 16
+    bits_per_table: 16
+    seed: 42
+  binary_hnsw:
+    m_neighbors: 16
+    ef_construction: 200
+    ef_search: 100
+    seed: 42
+
+benchmarks:
+  random_seed: 42
+  # True Negative Benchmark: distinct WordNet subtrees (Target: FPR < 0.001%)
+  true_negatives:
+    num_pairs: 100000
+    target_max_fpr: 0.00001
+  # Synthetic Infringement Benchmark: modified duplicates (Target: FNR < 2.0%)
+  synthetic_infringement:
+    num_pairs: 5000
+    target_max_fnr: 0.02
+    attacks:
+      # Bounding-box crop area fractions removed
+      crop_fractions: [0.10, 0.25, 0.50]
+      # Lossy JPEG recompression quality factor
+      jpeg_quality: 30
+      # Aspect-ratio stretch factors (-15% and +15%)
+      aspect_stretch_ratios: [0.85, 1.15]
+  # Threshold calibration sweep range for tau_1 tuning (Section 5/6)
+  threshold_sweep:
+    tau_1_values: [4, 6, 8, 10, 12, 14, 16]
