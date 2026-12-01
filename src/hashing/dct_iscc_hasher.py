@@ -21,6 +21,8 @@ from numpy.typing import NDArray
 
 from src.core.interfaces import BaseHasher
 from src.core.types import Hash64, HashArray
+from PIL import Image
+from iscc_sdk import image_normalize
 
 
 class DctIsccHasher(BaseHasher):
@@ -28,19 +30,25 @@ class DctIsccHasher(BaseHasher):
 
     def __init__(
         self,
-        resize_dim: int = 32,
+        exif_transpose: bool = True,
+        image_fill_transparency: bool = True,
         trim_borders: bool = True,
+        trim_tolerant: bool = False,
         mode: str = "iscc_image_v0",
     ) -> None:
         """Initialize ISO 24138 ISCC Image-Code extraction parameters.
 
         Args:
-            resize_dim: Standard ISCC grayscale normalization grid size (32 -> 32x32 = 1,024 px).
+            exif_transpose: Whether to apply EXIF orientation transpose.
+            image_fill_transparency: Whether to composite alpha onto white background.
             trim_borders: Whether to crop uniform/empty borders per ISO 24138 normalization.
+            trim_tolerant: Whether to trim borders with a tolerance threshold (default: False).
             mode: Canonical ISCC variant identifier (default: 'iscc_image_v0').
         """
-        self.resize_dim = resize_dim
+        self.exif_transpose = exif_transpose
+        self.image_fill_transparency = image_fill_transparency
         self.trim_borders = trim_borders
+        self.trim_tolerant = trim_tolerant
         self.mode = mode
 
     @property
@@ -58,14 +66,22 @@ class DctIsccHasher(BaseHasher):
             image_path: Path to an input image file on disk.
 
         Returns:
-            Contiguous 1-D `np.ndarray` of shape `(1024,)` (or `(resize_dim**2,)`)
-            and `dtype=np.uint8` holding flattened row-major grayscale pixel values.
+            Contiguous 1-D `np.ndarray` of shape `(1024,)` and `dtype=np.uint8`
+            holding flattened row-major grayscale pixel values.
 
         Invariants:
-            - Output length equals `self.resize_dim * self.resize_dim` (1,024).
+            - Output length equals 1,024.
             - Output `dtype == np.uint8` with values in `[0, 255]`.
         """
-        raise NotImplementedError("Assigned to Member 2")
+
+        with Image.open(image_path) as image:
+            options = {"image_exif_transpose": self.exif_transpose,
+                       "image_fill_transparency": self.image_fill_transparency,
+                       "image_trim_border": self.trim_borders,
+                       "image_trim_tolerant": self.trim_tolerant
+                       }
+            pixels = image_normalize(image, **options)
+            return np.ascontiguousarray(pixels, dtype=np.uint8)
 
     def compute_iscc_digest(self, normalized_pixels: NDArray[np.uint8]) -> Hash64:
         """Compute the 64-bit ISCC `soft_hash_image_v0` DCT digest and pack into `np.uint64`.
