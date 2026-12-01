@@ -23,6 +23,7 @@ from src.core.interfaces import BaseHasher
 from src.core.types import Hash64, HashArray
 from PIL import Image
 from iscc_sdk import image_normalize
+from iscc_core import soft_hash_image_v0
 
 
 class DctIsccHasher(BaseHasher):
@@ -96,7 +97,9 @@ class DctIsccHasher(BaseHasher):
             - Matches `iscc_core.soft_hash_image_v0(pixels)` (8 bytes -> `np.uint64`).
             - Return type is strictly `np.uint64`.
         """
-        raise NotImplementedError("Assigned to Member 2")
+        hash_digest = soft_hash_image_v0(normalized_pixels)
+        hash_val = np.uint64(int.from_bytes(hash_digest, byteorder='big', signed=False))
+        return hash_val
 
     def encode_iscc_code(self, hash_value: Hash64) -> str:
         """Encode a raw 64-bit `np.uint64` digest into a canonical ISO 24138 `ISCC:...` string.

@@ -19,6 +19,7 @@ from typing import Sequence
 import numpy as np
 import pytest
 import yaml
+from iscc_core import soft_hash_image_v0
 
 from src.baselines import BinaryHNSWIndex, HammingLSHIndex, LinearScanIndex
 from src.core.interfaces import BaseHammingIndex, BaseHasher
@@ -371,7 +372,6 @@ def test_member2_iscc_helper_stubs(tmp_path: Path) -> None:
     """Verify Member 2 ISO 24138 ISCC Image-Code helper signatures."""
     hasher = DctIsccHasher()
     assert hasher.name == "iscc_image_v0"
-    dummy_pixels = np.zeros(32 * 32, dtype=np.uint8)
 
     image_path = tmp_path / "sample.png"
     from PIL import Image
@@ -383,8 +383,14 @@ def test_member2_iscc_helper_stubs(tmp_path: Path) -> None:
     assert normalized_pixels.flags.c_contiguous
     assert np.array_equal(normalized_pixels, hasher.normalize_image(image_path))
 
-    with pytest.raises(NotImplementedError, match="Member 2"):
-        hasher.compute_iscc_digest(dummy_pixels)
+    hash_val = hasher.compute_iscc_digest(normalized_pixels)
+    hash_digest = soft_hash_image_v0(normalized_pixels)
+    expected = np.uint64(int.from_bytes(hash_digest, byteorder="big", signed=False))
+
+    assert isinstance(hash_val, Hash64)
+    assert hash_val == hasher.compute_iscc_digest(normalized_pixels)
+    assert hash_val == expected
+
     with pytest.raises(NotImplementedError, match="Member 2"):
         hasher.encode_iscc_code(np.uint64(0x0123456789ABCDEF))
 
