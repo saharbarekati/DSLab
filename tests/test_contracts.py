@@ -362,8 +362,18 @@ def test_member2_hasher_interface_and_signatures(hasher_cls: type[BaseHasher], t
         "num_workers",
     ]
 
-    with pytest.raises(NotImplementedError, match="Member 2"):
-        instance.extract_hash(tmp_path / "query.jpg")
+    image_path = tmp_path / "sample.png"
+    from PIL import Image
+    Image.new("RGB", (64, 64), "blue").save(image_path)
+
+    hasher = DctIsccHasher()
+
+    first = hasher.extract_hash(image_path)
+    normalized_pixels = hasher.normalize_image(image_path)
+    second = hasher.compute_iscc_digest(normalized_pixels)
+
+    assert isinstance(first, np.uint64)
+    assert first == second
     with pytest.raises(NotImplementedError, match="Member 2"):
         instance.extract_batch([tmp_path / "query.jpg"])
 
@@ -384,12 +394,14 @@ def test_member2_iscc_helper_stubs(tmp_path: Path) -> None:
     assert np.array_equal(normalized_pixels, hasher.normalize_image(image_path))
 
     hash_val = hasher.compute_iscc_digest(normalized_pixels)
+    hash_val_copy = hasher.compute_iscc_digest(normalized_pixels.copy())
     hash_digest = soft_hash_image_v0(normalized_pixels)
     expected = np.uint64(int.from_bytes(hash_digest, byteorder="big", signed=False))
 
     assert isinstance(hash_val, Hash64)
     assert hash_val == hasher.compute_iscc_digest(normalized_pixels)
     assert hash_val == expected
+    assert hash_val == hash_val_copy
 
     with pytest.raises(NotImplementedError, match="Member 2"):
         hasher.encode_iscc_code(np.uint64(0x0123456789ABCDEF))

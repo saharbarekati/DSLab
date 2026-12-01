@@ -131,7 +131,9 @@ class DctIsccHasher(BaseHasher):
             - Deterministic across repeated calls on the same image.
             - Return type is strictly `np.uint64`.
         """
-        raise NotImplementedError("Assigned to Member 2")
+        normalized_pixels = self.normalize_image(image_path)
+        hash_val = self.compute_iscc_digest(normalized_pixels)
+        return hash_val
 
     def extract_batch(
         self,
