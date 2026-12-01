@@ -373,8 +373,16 @@ def test_member2_iscc_helper_stubs(tmp_path: Path) -> None:
     assert hasher.name == "iscc_image_v0"
     dummy_pixels = np.zeros(32 * 32, dtype=np.uint8)
 
-    with pytest.raises(NotImplementedError, match="Member 2"):
-        hasher.normalize_image(tmp_path / "sample.jpg")
+    image_path = tmp_path / "sample.png"
+    from PIL import Image
+    Image.new("RGB", (64, 64), "white").save(image_path)
+
+    normalized_pixels = hasher.normalize_image(tmp_path / "sample.png")
+    assert normalized_pixels.shape == (1024,)
+    assert normalized_pixels.dtype == np.uint8
+    assert normalized_pixels.flags.c_contiguous
+    assert np.array_equal(normalized_pixels, hasher.normalize_image(image_path))
+
     with pytest.raises(NotImplementedError, match="Member 2"):
         hasher.compute_iscc_digest(dummy_pixels)
     with pytest.raises(NotImplementedError, match="Member 2"):
