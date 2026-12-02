@@ -13,6 +13,7 @@ Content Code (ISCC — ISO 24138) Image Content-Code (`soft_hash_image_v0`):
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Sequence
 
@@ -24,6 +25,7 @@ from src.core.types import Hash64, HashArray
 from PIL import Image
 from iscc_sdk import image_normalize
 from iscc_core import soft_hash_image_v0
+from concurrent.futures import ProcessPoolExecutor
 
 
 class DctIsccHasher(BaseHasher):
@@ -153,8 +155,19 @@ class DctIsccHasher(BaseHasher):
             - Preserves exact input ordering (`hashes[i]` corresponds to `image_paths[i]`).
             - `hashes.dtype == np.uint64` and `hashes.shape == (len(image_paths),)`.
         """
-        raise NotImplementedError("Assigned to Member 2")
 
+        paths = [Path(path) for path in image_paths]
+        if len(paths) == 0:
+            return np.empty((0,), dtype=np.uint64)
+
+        if num_workers is None or num_workers <= 0:
+            num_workers = os.cpu_count() if os.cpu_count() is not None else 1
+        num_workers = min(num_workers, len(paths))
+
+        with ProcessPoolExecutor(max_workers=num_workers) as executor:
+            hashes = list(executor.map(self.extract_hash, paths))
+
+        return np.ascontiguousarray(hashes, dtype=np.uint64)
 
 #: Alias emphasizing ISO 24138 ISCC Image-Code as the primary Layer 1 hasher.
 IsccImageHasher = DctIsccHasher
