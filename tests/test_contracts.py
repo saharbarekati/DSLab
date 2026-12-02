@@ -399,19 +399,18 @@ def test_member2_pca_itq_stub(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("index_cls", "expected_member"),
     [
-        (MIHIndex, "Member 3"),
         (LinearScanIndex, "Member 4"),
         (HammingLSHIndex, "Member 4"),
         (BinaryHNSWIndex, "Member 4"),
     ],
 )
-def test_all_hamming_indices_match_base_contract(
+def test_baseline_hamming_indices_match_base_contract(
     index_cls: type[BaseHammingIndex],
     expected_member: str,
     dummy_hashes: HashArray,
     tmp_path: Path,
 ) -> None:
-    """Verify MIH (Member 3) and all 3 baselines (Member 4) share exact `BaseHammingIndex` signatures."""
+    """Verify Member 4 baseline stubs share exact `BaseHammingIndex` signatures."""
     assert issubclass(index_cls, BaseHammingIndex)
     idx = index_cls()
     assert idx.size == 0
@@ -464,52 +463,47 @@ def test_member1_data_module_stubs(dummy_records: list[ImageRecord], tmp_path: P
         attacker.apply_aspect_stretch(dummy_records[0].path, 1.15, tmp_path / "stretch.jpg")
 
 
-def test_member3_mih_helpers_and_pipelines(
+def test_member3_mih_contract_and_pipelines(
     dummy_hashes: HashArray,
     dummy_records: list[ImageRecord],
     tmp_path: Path,
 ) -> None:
-    """Verify Member 3 MIH internal helper signatures and Offline/Online pipeline stubs."""
+    """Verify implemented Member 3 MIH index and Offline/Online pipeline contracts."""
+    assert issubclass(MIHIndex, BaseHammingIndex)
     mih = MIHIndex(q=64, m=4, s=16)
-    with pytest.raises(NotImplementedError, match="Member 3"):
-        mih.extract_substrings(dummy_hashes)
-    with pytest.raises(NotImplementedError, match="Member 3"):
-        mih.compute_subradius(tau_1=10)
-    with pytest.raises(NotImplementedError, match="Member 3"):
-        mih.generate_ball_keys(substring_key=0x1234, subradius=2)
-    with pytest.raises(NotImplementedError, match="Member 3"):
-        mih.verify_candidates(
-            np.uint64(dummy_hashes[0]),
-            np.array([0, 1], dtype=np.uint32),
-            tau_1=10,
-        )
+    assert mih.size == 0
+    assert list(inspect.signature(mih.build).parameters) == ["hashes", "image_ids"]
+    assert list(inspect.signature(mih.query).parameters) == ["query_hash", "tau_1"]
+    assert list(inspect.signature(mih.query_batch).parameters) == ["query_hashes", "tau_1"]
+    assert list(inspect.signature(mih.save).parameters) == ["output_dir"]
+    assert list(inspect.signature(MIHIndex.load).parameters) == ["input_dir"]
 
-    loader = ImageNetLoader(tmp_path / "imagenet", tmp_path / "wordnet.txt")
-    offline = OfflineIndexer(
-        loader=loader,
-        hasher=_DummyHasher(),
-        index=_DummyHammingIndex(),
-        artifacts_dir=tmp_path / "artifacts",
-    )
-    with pytest.raises(NotImplementedError, match="Member 3"):
-        offline.run(max_images=8)
+    substrings = mih.extract_substrings(dummy_hashes)
+    assert substrings.shape == (4, len(dummy_hashes))
+    assert substrings.dtype == np.uint16
+    assert mih.compute_subradius(tau_1=10) == 2
+    assert mih.generate_ball_keys(substring_key=0x1234, subradius=2).shape == (137,)
+
+    mih.build(dummy_hashes)
+    assert mih.size == len(dummy_hashes)
+    res = mih.query(np.uint64(dummy_hashes[0]), tau_1=10)
+    assert 0 in res.candidate_ids
+    assert res.distances[res.candidate_ids.index(0)] == 0
+
+    mih.save(tmp_path / "mih_art")
+    reloaded = MIHIndex.load(tmp_path / "mih_art")
+    assert reloaded.size == mih.size
+    assert reloaded.memory_usage_bytes() == mih.memory_usage_bytes()
 
     online = OnlineSearcher(
         hasher=_DummyHasher(),
-        index=_DummyHammingIndex(),
+        index=reloaded,
         records=dummy_records,
         default_tau_1=10,
     )
-    with pytest.raises(NotImplementedError, match="Member 3"):
-        OnlineSearcher.from_artifacts(
-            artifacts_dir=tmp_path / "artifacts",
-            hasher=_DummyHasher(),
-            index_cls=MIHIndex,
-        )
-    with pytest.raises(NotImplementedError, match="Member 3"):
-        online.search_image(dummy_records[0].path)
-    with pytest.raises(NotImplementedError, match="Member 3"):
-        online.search_batch([dummy_records[0].path])
+    q_res = online.search_image(dummy_records[0].path)
+    assert isinstance(q_res, QueryResult)
+    assert len(online.search_batch([dummy_records[0].path])) == 1
 
 
 def test_member4_evaluation_suite_stubs(
@@ -574,25 +568,27 @@ def test_member4_evaluation_suite_stubs(
 
 
 def test_cli_entrypoint_stubs(tmp_path: Path) -> None:
-    """Verify thin CLI entrypoints in `scripts/` parse args and raise expected stubs."""
+    """Verify thin CLI entrypoints in `scripts/` parse args cleanly."""
     import scripts.build_index as build_index
     import scripts.run_benchmarks as run_benchmarks
     import scripts.run_query as run_query
 
-    with pytest.raises(NotImplementedError, match="Member 3"):
-        build_index.main(["--config", str(DEFAULT_CONFIG_PATH), "--max-images", "10"])
+    build_args = build_index.parse_args(
+        ["--config", str(DEFAULT_CONFIG_PATH), "--max-images", "10"]
+    )
+    assert build_args.max_images == 10
 
-    with pytest.raises(NotImplementedError, match="Member 3"):
-        run_query.main(
-            [
-                "--config",
-                str(DEFAULT_CONFIG_PATH),
-                "--query-image",
-                str(tmp_path / "query.jpg"),
-                "--tau-1",
-                "10",
-            ]
-        )
+    query_args = run_query.parse_args(
+        [
+            "--config",
+            str(DEFAULT_CONFIG_PATH),
+            "--query-image",
+            str(tmp_path / "query.jpg"),
+            "--tau-1",
+            "10",
+        ]
+    )
+    assert query_args.tau_1 == 10
 
     with pytest.raises(NotImplementedError, match="Member 4"):
         run_benchmarks.main(["--config", str(DEFAULT_CONFIG_PATH), "--tune-tau"])
