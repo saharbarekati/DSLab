@@ -90,6 +90,24 @@ class TestLoader:
         assert subtrees[CHURCH] == ARTIFACT
         assert "n00001930" not in {subtrees[FISH], subtrees[CHURCH]}
 
+    def test_spine_is_never_handed_out_as_a_bucket(self, tmp_path) -> None:
+        """Regression: vegetables reach food only via physical_entity > matter > solid."""
+        h = write_hierarchy(tmp_path / "h.txt", [
+            "n00001740 n00001930",
+            "n00001930 n00020827",
+            "n00020827 n15046900",
+            "n15046900 n07555863",
+            "n07555863 n07718472",
+            "n00001930 n00003553",
+            "n00003553 n00004258",
+            f"n00004258 {ANIMAL_ID}",
+            f"{ANIMAL_ID} {FISH}",
+        ])
+        subtrees = ImageNetLoader(tmp_path, h).load_wordnet_subtrees()
+        assert subtrees["n07718472"] == "food"
+        assert subtrees[FISH] == ANIMAL
+        assert subtrees["n07718472"] not in {"n00001930", "n00020827", "n15046900"}
+
     def test_custom_roots_give_finer_buckets(self, tmp_path) -> None:
         h = write_hierarchy(tmp_path / "h.txt", [
             f"n00001740 {ANIMAL_ID}",

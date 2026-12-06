@@ -20,6 +20,9 @@ DEFAULT_SUBTREE_ROOTS: dict[str, str] = {
     "n00017222": "plant",
     "n00021939": "artifact",
     "n00021265": "food",
+    "n07555863": "food",  # food.n.02: vegetables, mushroom
+    "n00033020": "communication",  # street_sign, traffic_light
+    "n00024264": "attribute",  # bubble
     "n00007846": "person",
     "n00019128": "natural_object",
     "n12992868": "fungus",
@@ -31,6 +34,8 @@ DEFAULT_SUBTREE_ROOTS: dict[str, str] = {
     "n11408559": "natural_phenomenon",
     "n00027167": "location",
 }
+
+GENERIC_SUBTREE = "__generic__"
 
 
 class ImageNetLoader:
@@ -62,10 +67,23 @@ class ImageNetLoader:
         for kids in parents.values():
             kids.sort()
 
-        return {s: self._subtree_of(s, parents) for s in sorted(synsets)}
+        spine = self._spine(parents)
+        return {s: self._subtree_of(s, parents, spine) for s in sorted(synsets)}
 
-    def _subtree_of(self, synset: str, parents: dict[str, list[str]]) -> str:
-        """Label of the nearest curated branch above `synset`, else the node below root."""
+    def _spine(self, parents: dict[str, list[str]]) -> frozenset[str]:
+        """Every ancestor of every curated branch: too generic to be a bucket."""
+        spine: set[str] = set()
+        for root in self._root_ids:
+            level = [root]
+            while level:
+                up = [p for n in level for p in parents.get(n, ()) if p not in spine]
+                spine.update(up)
+                level = up
+        return frozenset(spine)
+
+    def _subtree_of(self, synset: str, parents: dict[str, list[str]],
+                    spine: frozenset[str]) -> str:
+        """Label of the nearest curated branch above `synset`, else a non-generic ancestor."""
         if synset in self._root_ids:
             return self.subtree_roots[synset]
 
@@ -78,13 +96,16 @@ class ImageNetLoader:
                 return self.subtree_roots[min(hits)]
             level = up
 
-        # Fallback for synsets outside every curated branch (abstract nouns,
-        # which carry no ImageNet photos): walk to the top, take one below root.
-        chain, node = [synset], synset
-        while parents.get(node) and parents[node][0] not in chain:
+        # No curated branch above it: take the highest ancestor that is still
+        # specific enough to be its own bucket, never one off the generic spine.
+        best = None if synset in spine else synset
+        node, guard = synset, {synset}
+        while parents.get(node) and parents[node][0] not in guard:
             node = parents[node][0]
-            chain.append(node)
-        return chain[-2] if len(chain) > 1 else chain[-1]
+            guard.add(node)
+            if node not in spine:
+                best = node
+        return best if best is not None else GENERIC_SUBTREE
 
     def scan_corpus(self, max_images: int | None = None) -> list[ImageRecord]:
         """Find images, sorted by relative path so image_id == list index."""
