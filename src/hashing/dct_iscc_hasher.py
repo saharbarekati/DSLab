@@ -49,6 +49,7 @@ class DctIsccHasher(BaseHasher):
             trim_tolerant: Whether to trim borders with a tolerance threshold (default: False).
             mode: Canonical ISCC variant identifier (default: 'iscc_image_v0').
         """
+        self.resize_dim = resize_dim
         self.exif_transpose = exif_transpose
         self.image_fill_transparency = image_fill_transparency
         self.trim_borders = trim_borders
@@ -158,15 +159,27 @@ class DctIsccHasher(BaseHasher):
         """
 
         paths = [Path(path) for path in image_paths]
+        hashes: list[Hash64] = []
+
         if len(paths) == 0:
             return np.empty((0,), dtype=np.uint64)
 
         if num_workers is None or num_workers <= 0:
             num_workers = os.cpu_count() if os.cpu_count() is not None else 1
+
         num_workers = min(num_workers, len(paths))
 
-        with ProcessPoolExecutor(max_workers=num_workers) as executor:
-            hashes = list(executor.map(self.extract_hash, paths))
+        if num_workers == 1:
+            hashes = [self.extract_hash(path) for path in paths]
+        else:
+            chunksize = max(1, len(paths) // (num_workers * 4))
+
+            with ProcessPoolExecutor(max_workers=num_workers) as executor:
+                hashes = list(executor.map(self.extract_hash,
+                                           paths,
+                                           chunksize=chunksize,
+                                           )
+                              )
 
         return np.ascontiguousarray(hashes, dtype=np.uint64)
 
