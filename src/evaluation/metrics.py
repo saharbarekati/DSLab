@@ -11,9 +11,23 @@ Computes:
 
 from __future__ import annotations
 
+from collections import defaultdict
 from typing import Sequence
 
+import numpy as np
+import psutil
+
 from src.core.types import ImagePair, QueryResult
+
+_BYTES_PER_MB = 1024 * 1024
+
+
+def _check_aligned(results: Sequence[QueryResult], pairs: Sequence[ImagePair]) -> None:
+    if len(results) != len(pairs):
+        raise ValueError(
+            f"results and pairs must be aligned: got {len(results)} results "
+            f"for {len(pairs)} pairs"
+        )
 
 
 def compute_candidate_reduction_factor(
@@ -33,7 +47,12 @@ def compute_candidate_reduction_factor(
         - `mean_crf >= 1.0` whenever `mean_candidate_size <= corpus_size`.
         - Target pruning > 99.99% corresponds to `mean_crf > 10_000`.
     """
-    raise NotImplementedError("Assigned to Member 4")
+    if corpus_size <= 0:
+        raise ValueError("corpus_size must be positive")
+    if len(results) == 0:
+        return float(corpus_size), 0.0
+    mean_size = float(np.mean([len(r.candidate_ids) for r in results]))
+    return float(corpus_size) / max(mean_size, 1.0), mean_size
 
 
 def compute_precision_recall(
@@ -41,6 +60,9 @@ def compute_precision_recall(
     ground_truth_pairs: Sequence[ImagePair],
 ) -> tuple[float, float]:
     """Compute micro-averaged Precision and Recall of retrieved candidate sets C_1.
+
+    Each pair carries a single ground-truth target: for duplicate pairs the
+    relevant item is `pair.target_id`; for negative pairs nothing is relevant.
 
     Args:
         results: Ordered `QueryResult` outputs aligned with `ground_truth_pairs`.
@@ -53,7 +75,19 @@ def compute_precision_recall(
         - `len(results) == len(ground_truth_pairs)`.
         - Returns `0.0` gracefully if denominator is zero.
     """
-    raise NotImplementedError("Assigned to Member 4")
+    _check_aligned(results, ground_truth_pairs)
+    true_positives = 0
+    retrieved = 0
+    relevant = 0
+    for result, pair in zip(results, ground_truth_pairs):
+        retrieved += len(result.candidate_ids)
+        if pair.is_duplicate:
+            relevant += 1
+            if pair.target_id in set(result.candidate_ids):
+                true_positives += 1
+    precision = true_positives / retrieved if retrieved else 0.0
+    recall = true_positives / relevant if relevant else 0.0
+    return precision, recall
 
 
 def compute_fpr(
@@ -76,7 +110,17 @@ def compute_fpr(
         - `len(negative_results) == len(negative_pairs)`.
         - Every pair in `negative_pairs` has `is_duplicate is False`.
     """
-    raise NotImplementedError("Assigned to Member 4")
+    _check_aligned(negative_results, negative_pairs)
+    if any(pair.is_duplicate for pair in negative_pairs):
+        raise ValueError("negative_pairs must all have is_duplicate=False")
+    if not negative_pairs:
+        return 0.0
+    false_positives = sum(
+        1
+        for result, pair in zip(negative_results, negative_pairs)
+        if pair.target_id in set(result.candidate_ids)
+    )
+    return false_positives / len(negative_pairs)
 
 
 def compute_fnr(
@@ -101,7 +145,23 @@ def compute_fnr(
         - `len(duplicate_results) == len(duplicate_pairs)`.
         - `overall_fnr == 1.0 - recall` on single-target duplicate pairs.
     """
-    raise NotImplementedError("Assigned to Member 4")
+    _check_aligned(duplicate_results, duplicate_pairs)
+    if not all(pair.is_duplicate for pair in duplicate_pairs):
+        raise ValueError("duplicate_pairs must all have is_duplicate=True")
+    if not duplicate_pairs:
+        return 0.0, {}
+
+    totals: dict[str, int] = defaultdict(int)
+    misses: dict[str, int] = defaultdict(int)
+    for result, pair in zip(duplicate_results, duplicate_pairs):
+        key = pair.attack.attack_type if pair.attack is not None else "unspecified"
+        totals[key] += 1
+        if pair.target_id not in set(result.candidate_ids):
+            misses[key] += 1
+
+    overall = sum(misses.values()) / len(duplicate_pairs)
+    per_attack = {key: misses[key] / totals[key] for key in sorted(totals)}
+    return overall, per_attack
 
 
 def compute_latency_stats_ms(results: Sequence[QueryResult]) -> tuple[float, float]:
@@ -116,7 +176,10 @@ def compute_latency_stats_ms(results: Sequence[QueryResult]) -> tuple[float, flo
     Invariants:
         - `0.0 <= mean_latency_ms` and `0.0 <= p95_latency_ms`.
     """
-    raise NotImplementedError("Assigned to Member 4")
+    if len(results) == 0:
+        raise ValueError("results must be non-empty to compute latency statistics")
+    latencies = np.asarray([r.latency_ms for r in results], dtype=np.float64)
+    return float(latencies.mean()), float(np.percentile(latencies, 95))
 
 
 def measure_process_ram_mb() -> float:
@@ -128,4 +191,4 @@ def measure_process_ram_mb() -> float:
     Invariants:
         - Return value is strictly positive (`> 0.0`).
     """
-    raise NotImplementedError("Assigned to Member 4")
+    return float(psutil.Process().memory_info().rss) / _BYTES_PER_MB

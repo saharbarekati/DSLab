@@ -399,10 +399,9 @@ def test_member2_pca_itq_stub(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("index_cls", "expected_member"),
     [
+        # Member 4 baselines are implemented; their behavior is covered by
+        # tests/test_member4_baselines.py. Only still-stubbed indices remain here.
         (MIHIndex, "Member 3"),
-        (LinearScanIndex, "Member 4"),
-        (HammingLSHIndex, "Member 4"),
-        (BinaryHNSWIndex, "Member 4"),
     ],
 )
 def test_all_hamming_indices_match_base_contract(
@@ -411,7 +410,7 @@ def test_all_hamming_indices_match_base_contract(
     dummy_hashes: HashArray,
     tmp_path: Path,
 ) -> None:
-    """Verify MIH (Member 3) and all 3 baselines (Member 4) share exact `BaseHammingIndex` signatures."""
+    """Verify the still-stubbed MIH index (Member 3) shares exact `BaseHammingIndex` signatures."""
     assert issubclass(index_cls, BaseHammingIndex)
     idx = index_cls()
     assert idx.size == 0
@@ -437,31 +436,13 @@ def test_all_hamming_indices_match_base_contract(
         idx.memory_usage_bytes()
 
 
-def test_member1_data_module_stubs(dummy_records: list[ImageRecord], tmp_path: Path) -> None:
-    """Verify Member 1 loader, negative sampler, and synthetic attack generator stubs."""
+def test_member1_metadata_round_trip(dummy_records: list[ImageRecord], tmp_path: Path) -> None:
+    """Verify Member 1 canonical metadata JSONL behavior."""
     loader = ImageNetLoader(tmp_path / "imagenet", tmp_path / "wordnet.txt")
-    with pytest.raises(NotImplementedError, match="Member 1"):
-        loader.load_wordnet_subtrees()
-    with pytest.raises(NotImplementedError, match="Member 1"):
-        loader.scan_corpus(max_images=10)
-    with pytest.raises(NotImplementedError, match="Member 1"):
-        loader.save_metadata(dummy_records, tmp_path / "records.jsonl")
-    with pytest.raises(NotImplementedError, match="Member 1"):
-        ImageNetLoader.load_metadata(tmp_path / "records.jsonl")
-
-    sampler = NegativeSampler(random_seed=42)
-    with pytest.raises(NotImplementedError, match="Member 1"):
-        sampler.sample_distinct_subtree_pairs(dummy_records, num_pairs=4)
-
-    attacker = SyntheticAttackGenerator(output_dir=tmp_path / "attacks")
-    with pytest.raises(NotImplementedError, match="Member 1"):
-        attacker.generate_benchmark(dummy_records, num_pairs=4)
-    with pytest.raises(NotImplementedError, match="Member 1"):
-        attacker.apply_crop(dummy_records[0].path, 0.25, tmp_path / "crop.jpg")
-    with pytest.raises(NotImplementedError, match="Member 1"):
-        attacker.apply_jpeg_compression(dummy_records[0].path, 30, tmp_path / "q30.jpg")
-    with pytest.raises(NotImplementedError, match="Member 1"):
-        attacker.apply_aspect_stretch(dummy_records[0].path, 1.15, tmp_path / "stretch.jpg")
+    records_path = tmp_path / "records.jsonl"
+    loader.save_metadata(dummy_records, records_path)
+    loaded = ImageNetLoader.load_metadata(records_path)
+    assert loaded == dummy_records
 
 
 def test_member3_mih_helpers_and_pipelines(
@@ -512,65 +493,53 @@ def test_member3_mih_helpers_and_pipelines(
         online.search_batch([dummy_records[0].path])
 
 
-def test_member4_evaluation_suite_stubs(
+def test_member4_evaluation_suite_with_dummy_fixtures(
     dummy_hashes: HashArray,
     dummy_pairs: tuple[list[ImagePair], list[ImagePair]],
     tmp_path: Path,
 ) -> None:
-    """Verify Member 4 metrics, threshold tuner, and benchmark runner stubs."""
-    neg_pairs, dup_pairs = dummy_pairs
-    dummy_res = [
-        QueryResult(
-            query_hash=np.uint64(dummy_hashes[0]),
-            tau_1=10,
-            candidate_ids=[0],
-            distances=[0],
-            latency_ms=0.5,
-        )
-    ]
+    """Exercise Member 4's tuner and runner end-to-end on the contract dummies.
 
-    with pytest.raises(NotImplementedError, match="Member 4"):
-        compute_candidate_reduction_factor(corpus_size=1000, results=dummy_res)
-    with pytest.raises(NotImplementedError, match="Member 4"):
-        compute_precision_recall(dummy_res, dup_pairs)
-    with pytest.raises(NotImplementedError, match="Member 4"):
-        compute_fpr(dummy_res, neg_pairs)
-    with pytest.raises(NotImplementedError, match="Member 4"):
-        compute_fnr(dummy_res, dup_pairs)
-    with pytest.raises(NotImplementedError, match="Member 4"):
-        compute_latency_stats_ms(dummy_res)
-    with pytest.raises(NotImplementedError, match="Member 4"):
-        measure_process_ram_mb()
+    The dummy index never returns candidates, so FPR is 0, FNR is 1, and the
+    runner/tuner must handle that degenerate-but-valid case without errors.
+    """
+    neg_pairs, dup_pairs = dummy_pairs
+    index = _DummyHammingIndex()
+    index.build(dummy_hashes)
 
     tuner = ThresholdTuner(target_max_fpr=1e-5, target_max_fnr=0.02)
-    with pytest.raises(NotImplementedError, match="Member 4"):
-        tuner.sweep(
-            index=_DummyHammingIndex(),
-            negative_hashes=dummy_hashes[:1],
-            negative_pairs=neg_pairs,
-            duplicate_hashes=dummy_hashes[:1],
-            duplicate_pairs=dup_pairs,
-            tau_1_values=[8, 10, 12],
-        )
+    points = tuner.sweep(
+        index=index,
+        negative_hashes=dummy_hashes[:1],
+        negative_pairs=neg_pairs,
+        duplicate_hashes=dummy_hashes[:1],
+        duplicate_pairs=dup_pairs,
+        tau_1_values=[8, 10, 12],
+    )
+    assert [p.tau_1 for p in points] == [8, 10, 12]
+    assert all(p.fpr == 0.0 and p.fnr == 1.0 for p in points)
+    assert tuner.select_optimal_tau_1(points) in {8, 10, 12}  # infeasible -> fallback
 
     runner = BenchmarkRunner(output_dir=tmp_path / "reports")
-    with pytest.raises(NotImplementedError, match="Member 4"):
-        runner.evaluate_index(
-            index=_DummyHammingIndex(),
-            hash_method="dct_iscc",
-            tau_1=10,
-            negative_hashes=dummy_hashes[:1],
-            negative_pairs=neg_pairs,
-            duplicate_hashes=dummy_hashes[:1],
-            duplicate_pairs=dup_pairs,
-        )
-    with pytest.raises(NotImplementedError, match="Member 4"):
-        runner.verify_exactness_against_linear_scan(
-            mih_index=_DummyHammingIndex(),
-            linear_index=_DummyHammingIndex(),
-            query_hashes=dummy_hashes[:4],
-            tau_1=10,
-        )
+    metrics = runner.evaluate_index(
+        index=index,
+        hash_method="dct_iscc",
+        tau_1=10,
+        negative_hashes=dummy_hashes[:1],
+        negative_pairs=neg_pairs,
+        duplicate_hashes=dummy_hashes[:1],
+        duplicate_pairs=dup_pairs,
+    )
+    assert metrics.index_name == "dummy_index"
+    assert metrics.corpus_size == len(dummy_hashes)
+    assert metrics.fnr == 1.0
+
+    assert runner.verify_exactness_against_linear_scan(
+        mih_index=index,
+        linear_index=index,
+        query_hashes=dummy_hashes[:4],
+        tau_1=10,
+    )
 
 
 def test_cli_entrypoint_stubs(tmp_path: Path) -> None:
@@ -594,6 +563,16 @@ def test_cli_entrypoint_stubs(tmp_path: Path) -> None:
             ]
         )
 
-    with pytest.raises(NotImplementedError, match="Member 4"):
-        run_benchmarks.main(["--config", str(DEFAULT_CONFIG_PATH), "--tune-tau"])
+    # Member 4's CLI is implemented: with no offline artifacts it must fail with an
+    # actionable message instead of a stub error.
+    with pytest.raises(FileNotFoundError, match="build_index.py"):
+        run_benchmarks.main(
+            [
+                "--config",
+                str(DEFAULT_CONFIG_PATH),
+                "--artifacts-dir",
+                str(tmp_path),
+                "--tune-tau",
+            ]
+        )
 
