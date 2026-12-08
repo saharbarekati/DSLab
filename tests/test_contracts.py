@@ -436,31 +436,55 @@ def test_all_hamming_indices_match_base_contract(
         idx.memory_usage_bytes()
 
 
-def test_member1_data_module_stubs(dummy_records: list[ImageRecord], tmp_path: Path) -> None:
-    """Verify Member 1 loader, negative sampler, and synthetic attack generator stubs."""
+def test_member1_data_module_contract(dummy_records: list[ImageRecord], tmp_path: Path) -> None:
+    """Verify Member 1 loader, negative sampler, and synthetic attack generator contracts."""
+    import json
+
+    # Missing inputs must fail loudly rather than return empty results.
     loader = ImageNetLoader(tmp_path / "imagenet", tmp_path / "wordnet.txt")
-    with pytest.raises(NotImplementedError, match="Member 1"):
+    with pytest.raises(FileNotFoundError):
         loader.load_wordnet_subtrees()
-    with pytest.raises(NotImplementedError, match="Member 1"):
+    with pytest.raises(FileNotFoundError):
         loader.scan_corpus(max_images=10)
-    with pytest.raises(NotImplementedError, match="Member 1"):
-        loader.save_metadata(dummy_records, tmp_path / "records.jsonl")
-    with pytest.raises(NotImplementedError, match="Member 1"):
+    with pytest.raises(FileNotFoundError):
         ImageNetLoader.load_metadata(tmp_path / "records.jsonl")
 
-    sampler = NegativeSampler(random_seed=42)
-    with pytest.raises(NotImplementedError, match="Member 1"):
-        sampler.sample_distinct_subtree_pairs(dummy_records, num_pairs=4)
+    # Section 3 artifact schema: exactly 4 keys, row i == image_id i, exact round-trip.
+    metadata_path = tmp_path / "records.jsonl"
+    loader.save_metadata(dummy_records, metadata_path)
+    lines = metadata_path.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == len(dummy_records)
+    for i, line in enumerate(lines):
+        row = json.loads(line)
+        assert set(row) == {"image_id", "path", "synset_id", "top_subtree"}
+        assert row["image_id"] == i
+    restored = ImageNetLoader.load_metadata(metadata_path)
+    assert restored == dummy_records
+    assert all(isinstance(r.path, Path) for r in restored)
+    assert all(isinstance(r.image_id, int) for r in restored)
 
+    # Negative pairs: distinct subtrees, distinct ids, labelled as non-duplicates.
+    sampler = NegativeSampler(random_seed=42)
+    negatives = sampler.sample_distinct_subtree_pairs(dummy_records, num_pairs=4)
+    by_id = {r.image_id: r for r in dummy_records}
+    assert len(negatives) == 4
+    assert len({frozenset((p.query_id, p.target_id)) for p in negatives}) == 4
+    for pair in negatives:
+        assert pair.query_id != pair.target_id
+        assert by_id[pair.query_id].top_subtree != by_id[pair.target_id].top_subtree
+        assert pair.is_duplicate is False and pair.attack is None
+
+    # All six canonical AttackType values are produced, and sources are validated.
     attacker = SyntheticAttackGenerator(output_dir=tmp_path / "attacks")
-    with pytest.raises(NotImplementedError, match="Member 1"):
-        attacker.generate_benchmark(dummy_records, num_pairs=4)
-    with pytest.raises(NotImplementedError, match="Member 1"):
-        attacker.apply_crop(dummy_records[0].path, 0.25, tmp_path / "crop.jpg")
-    with pytest.raises(NotImplementedError, match="Member 1"):
+    assert [spec.attack_type for spec in attacker.build_attack_specs()] == [
+        "crop_10", "crop_25", "crop_50", "jpeg_q30", "stretch_minus15", "stretch_plus15",
+    ]
+    with pytest.raises(FileNotFoundError):
+        attacker.apply_crop(dummy_records[0].path, 0.25, tmp_path / "crop.png")
+    with pytest.raises(FileNotFoundError):
         attacker.apply_jpeg_compression(dummy_records[0].path, 30, tmp_path / "q30.jpg")
-    with pytest.raises(NotImplementedError, match="Member 1"):
-        attacker.apply_aspect_stretch(dummy_records[0].path, 1.15, tmp_path / "stretch.jpg")
+    with pytest.raises(FileNotFoundError):
+        attacker.apply_aspect_stretch(dummy_records[0].path, 1.15, tmp_path / "stretch.png")
 
 
 def test_member3_mih_helpers_and_pipelines(
