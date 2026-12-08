@@ -436,13 +436,31 @@ def test_all_hamming_indices_match_base_contract(
         idx.memory_usage_bytes()
 
 
-def test_member1_metadata_round_trip(dummy_records: list[ImageRecord], tmp_path: Path) -> None:
-    """Verify Member 1 canonical metadata JSONL behavior."""
+def test_member1_data_module_stubs(dummy_records: list[ImageRecord], tmp_path: Path) -> None:
+    """Verify Member 1 loader, negative sampler, and synthetic attack generator stubs."""
     loader = ImageNetLoader(tmp_path / "imagenet", tmp_path / "wordnet.txt")
-    records_path = tmp_path / "records.jsonl"
-    loader.save_metadata(dummy_records, records_path)
-    loaded = ImageNetLoader.load_metadata(records_path)
-    assert loaded == dummy_records
+    with pytest.raises(NotImplementedError, match="Member 1"):
+        loader.load_wordnet_subtrees()
+    with pytest.raises(NotImplementedError, match="Member 1"):
+        loader.scan_corpus(max_images=10)
+    with pytest.raises(NotImplementedError, match="Member 1"):
+        loader.save_metadata(dummy_records, tmp_path / "records.jsonl")
+    with pytest.raises(NotImplementedError, match="Member 1"):
+        ImageNetLoader.load_metadata(tmp_path / "records.jsonl")
+
+    sampler = NegativeSampler(random_seed=42)
+    with pytest.raises(NotImplementedError, match="Member 1"):
+        sampler.sample_distinct_subtree_pairs(dummy_records, num_pairs=4)
+
+    attacker = SyntheticAttackGenerator(output_dir=tmp_path / "attacks")
+    with pytest.raises(NotImplementedError, match="Member 1"):
+        attacker.generate_benchmark(dummy_records, num_pairs=4)
+    with pytest.raises(NotImplementedError, match="Member 1"):
+        attacker.apply_crop(dummy_records[0].path, 0.25, tmp_path / "crop.jpg")
+    with pytest.raises(NotImplementedError, match="Member 1"):
+        attacker.apply_jpeg_compression(dummy_records[0].path, 30, tmp_path / "q30.jpg")
+    with pytest.raises(NotImplementedError, match="Member 1"):
+        attacker.apply_aspect_stretch(dummy_records[0].path, 1.15, tmp_path / "stretch.jpg")
 
 
 def test_member3_mih_helpers_and_pipelines(

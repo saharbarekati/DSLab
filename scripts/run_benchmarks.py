@@ -22,6 +22,10 @@ from typing import Any, Sequence
 import numpy as np
 import yaml
 
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
 from src.baselines import BinaryHNSWIndex, HammingLSHIndex, LinearScanIndex
 from src.core.interfaces import BaseHammingIndex, BaseHasher
 from src.core.types import BenchmarkMetrics, HashArray, ImagePair, ThresholdSweepPoint
@@ -188,7 +192,13 @@ def load_hasher(cfg: dict[str, Any]) -> BaseHasher:
     """Instantiate the configured 64-bit hasher (Member 2)."""
     from src.hashing import DctIsccHasher
 
-    return DctIsccHasher()
+    hash_cfg = cfg["hash"]
+    iscc_cfg = hash_cfg["iscc"]
+    return DctIsccHasher(
+        resize_dim=iscc_cfg["resize_dim"],
+        trim_borders=iscc_cfg["trim_borders"],
+        mode=hash_cfg["method"],
+    )
 
 
 # ---------------------------------------------------------------------------

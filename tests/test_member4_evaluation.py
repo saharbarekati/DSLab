@@ -36,6 +36,21 @@ DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "default.yaml
 ATTACKS = ["crop_10", "crop_25", "crop_50", "jpeg_q30", "stretch_minus15", "stretch_plus15"]
 
 
+def test_load_hasher_uses_configured_hash_parameters() -> None:
+    hasher = run_benchmarks.load_hasher(
+        {
+            "hash": {
+                "iscc": {"resize_dim": 16, "trim_borders": False},
+                "method": "configured_mode",
+            }
+        }
+    )
+
+    assert hasher.resize_dim == 16
+    assert hasher.trim_borders is False
+    assert hasher.mode == "configured_mode"
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------

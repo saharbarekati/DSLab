@@ -27,105 +27,46 @@ class NegativeSampler:
         records: list[ImageRecord],
         num_pairs: int = 100_000,
     ) -> list[ImagePair]:
-        """Sample unique pairs whose endpoints have distinct top-level subtrees."""
-        if num_pairs < 0:
-            raise ValueError("num_pairs must be >= 0")
-        if num_pairs == 0:
-            return []
+        """Sample `num_pairs` pairs whose endpoints belong to distinct WordNet subtrees.
 
-        by_subtree: dict[str, list[ImageRecord]] = {}
-        for record in records:
-            by_subtree.setdefault(record.top_subtree, []).append(record)
+        Args:
+            records: Full list of indexed corpus `ImageRecord` entries.
+            num_pairs: Number of negative pairs to generate (default: 100,000).
 
-        subtrees = sorted(by_subtree)
-        candidates: list[tuple[ImageRecord, ImageRecord]] = []
-        seen: set[frozenset[int]] = set()
-        for left_index, left_subtree in enumerate(subtrees):
-            for right_subtree in subtrees[left_index + 1:]:
-                for left in by_subtree[left_subtree]:
-                    for right in by_subtree[right_subtree]:
-                        key = frozenset((left.image_id, right.image_id))
-                        if left.image_id == right.image_id or key in seen:
-                            continue
-                        seen.add(key)
-                        candidates.append((left, right))
-                        if len(candidates) >= num_pairs:
-                            break
-                    if len(candidates) >= num_pairs:
-                        break
-                if len(candidates) >= num_pairs:
-                    break
+        Returns:
+            List of `ImagePair` instances with `is_duplicate=False` and `attack=None`.
 
-        if len(candidates) < num_pairs:
-            raise ValueError(
-                f"Cannot sample {num_pairs} distinct-subtree pairs from {len(records)} records"
-            )
-
-        rng = random.Random(self.random_seed)
-        rng.shuffle(candidates)
-
-        pairs: list[ImagePair] = []
-        for query, target in candidates:
-            pairs.append(ImagePair(
-                query_id=query.image_id,
-                target_id=target.image_id,
-                query_path=query.path,
-                target_path=target.path,
-                is_duplicate=False,
-                attack=None,
-            ))
-        return pairs
+        Invariants:
+            - `len(pairs) == num_pairs`.
+            - For every pair `(u, v)`, `u.image_id != v.image_id` and
+              `u.top_subtree != v.top_subtree`.
+            - No duplicate unordered pair `{u.image_id, v.image_id}` is emitted.
+        """
+        raise NotImplementedError("Assigned to Member 1")
 
     def save_pairs(self, pairs: list[ImagePair], output_path: Path) -> None:
-        """Serialize pairs as JSONL with the frozen ImagePair fields."""
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        with output_path.open("w", encoding="utf-8") as handle:
-            for pair in pairs:
-                if pair.is_duplicate:
-                    raise ValueError("NegativeSampler can only save negative pairs")
-                if pair.attack is not None:
-                    raise ValueError("Negative pair attack must be None")
-                row = {
-                    "query_id": int(pair.query_id),
-                    "target_id": int(pair.target_id),
-                    "query_path": str(pair.query_path),
-                    "target_path": str(pair.target_path),
-                    "is_duplicate": False,
-                    "attack": None,
-                }
-                handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+        """Persist sampled negative pairs manifest to disk for repeatable evaluation.
+
+        Args:
+            pairs: List of negative `ImagePair` objects.
+            output_path: Destination manifest file path.
+
+        Invariants:
+            - Serialized manifest preserves exact `(query_id, target_id)` ordering.
+        """
+        raise NotImplementedError("Assigned to Member 1")
 
     @staticmethod
     def load_pairs(input_path: Path) -> list[ImagePair]:
-        """Load negative pairs and enforce duplicate/attack invariants."""
-        if not input_path.exists():
-            raise FileNotFoundError(f"Negative pairs file not found: {input_path}")
+        """Load a previously serialized negative pairs manifest from disk.
 
-        pairs: list[ImagePair] = []
-        with input_path.open("r", encoding="utf-8") as handle:
-            for line_number, raw_line in enumerate(handle, start=1):
-                if not raw_line.strip():
-                    continue
-                try:
-                    row = json.loads(raw_line)
-                except json.JSONDecodeError as exc:
-                    raise ValueError(f"Invalid JSON at {input_path}:{line_number}") from exc
+        Args:
+            input_path: Path to saved negative pairs manifest.
 
-                if bool(row.get("is_duplicate")):
-                    raise ValueError("Loaded pair must be a negative pair")
-                if row.get("attack") is not None:
-                    raise ValueError("Negative pair attack must be None")
+        Returns:
+            List of `ImagePair` entries with `is_duplicate=False`.
 
-                pairs.append(ImagePair(
-                    query_id=int(row["query_id"]),
-                    target_id=int(row["target_id"]),
-                    query_path=Path(str(row["query_path"])),
-                    target_path=Path(str(row["target_path"])),
-                    is_duplicate=False,
-                    attack=None,
-                ))
-        return pairs
-
-import itertools
-import json
-import random
+        Invariants:
+            - Every loaded pair has `is_duplicate is False` and `attack is None`.
+        """
+        raise NotImplementedError("Assigned to Member 1")
