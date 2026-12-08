@@ -33,11 +33,12 @@ class DctIsccHasher(BaseHasher):
 
     def __init__(
         self,
+        resize_dim: int = 32,
+        trim_borders: bool = True,
+        mode: str = "iscc_image_v0",
         exif_transpose: bool = True,
         image_fill_transparency: bool = True,
-        trim_borders: bool = True,
         trim_tolerant: bool = False,
-        mode: str = "iscc_image_v0",
     ) -> None:
         """Initialize ISO 24138 ISCC Image-Code extraction parameters.
 
