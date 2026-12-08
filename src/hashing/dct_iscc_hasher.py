@@ -13,6 +13,7 @@ Content Code (ISCC — ISO 24138) Image Content-Code (`soft_hash_image_v0`):
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Sequence
 
@@ -21,6 +22,10 @@ from numpy.typing import NDArray
 
 from src.core.interfaces import BaseHasher
 from src.core.types import Hash64, HashArray
+from PIL import Image
+from iscc_sdk import image_normalize
+from iscc_core import soft_hash_image_v0
+from concurrent.futures import ProcessPoolExecutor
 
 
 class DctIsccHasher(BaseHasher):
@@ -31,16 +36,24 @@ class DctIsccHasher(BaseHasher):
         resize_dim: int = 32,
         trim_borders: bool = True,
         mode: str = "iscc_image_v0",
+        exif_transpose: bool = True,
+        image_fill_transparency: bool = True,
+        trim_tolerant: bool = False,
     ) -> None:
         """Initialize ISO 24138 ISCC Image-Code extraction parameters.
 
         Args:
-            resize_dim: Standard ISCC grayscale normalization grid size (32 -> 32x32 = 1,024 px).
+            exif_transpose: Whether to apply EXIF orientation transpose.
+            image_fill_transparency: Whether to composite alpha onto white background.
             trim_borders: Whether to crop uniform/empty borders per ISO 24138 normalization.
+            trim_tolerant: Whether to trim borders with a tolerance threshold (default: False).
             mode: Canonical ISCC variant identifier (default: 'iscc_image_v0').
         """
         self.resize_dim = resize_dim
+        self.exif_transpose = exif_transpose
+        self.image_fill_transparency = image_fill_transparency
         self.trim_borders = trim_borders
+        self.trim_tolerant = trim_tolerant
         self.mode = mode
 
     @property
@@ -58,14 +71,22 @@ class DctIsccHasher(BaseHasher):
             image_path: Path to an input image file on disk.
 
         Returns:
-            Contiguous 1-D `np.ndarray` of shape `(1024,)` (or `(resize_dim**2,)`)
-            and `dtype=np.uint8` holding flattened row-major grayscale pixel values.
+            Contiguous 1-D `np.ndarray` of shape `(1024,)` and `dtype=np.uint8`
+            holding flattened row-major grayscale pixel values.
 
         Invariants:
-            - Output length equals `self.resize_dim * self.resize_dim` (1,024).
+            - Output length equals 1,024.
             - Output `dtype == np.uint8` with values in `[0, 255]`.
         """
-        raise NotImplementedError("Assigned to Member 2")
+
+        with Image.open(image_path) as image:
+            options = {"image_exif_transpose": self.exif_transpose,
+                       "image_fill_transparency": self.image_fill_transparency,
+                       "image_trim_border": self.trim_borders,
+                       "image_trim_tolerant": self.trim_tolerant
+                       }
+            pixels = image_normalize(image, **options)
+            return np.ascontiguousarray(pixels, dtype=np.uint8)
 
     def compute_iscc_digest(self, normalized_pixels: NDArray[np.uint8]) -> Hash64:
         """Compute the 64-bit ISCC `soft_hash_image_v0` DCT digest and pack into `np.uint64`.
@@ -80,7 +101,9 @@ class DctIsccHasher(BaseHasher):
             - Matches `iscc_core.soft_hash_image_v0(pixels)` (8 bytes -> `np.uint64`).
             - Return type is strictly `np.uint64`.
         """
-        raise NotImplementedError("Assigned to Member 2")
+        hash_digest = soft_hash_image_v0(normalized_pixels)
+        hash_val = np.uint64(int.from_bytes(hash_digest, byteorder='big', signed=False))
+        return hash_val
 
     def encode_iscc_code(self, hash_value: Hash64) -> str:
         """Encode a raw 64-bit `np.uint64` digest into a canonical ISO 24138 `ISCC:...` string.
@@ -112,7 +135,9 @@ class DctIsccHasher(BaseHasher):
             - Deterministic across repeated calls on the same image.
             - Return type is strictly `np.uint64`.
         """
-        raise NotImplementedError("Assigned to Member 2")
+        normalized_pixels = self.normalize_image(image_path)
+        hash_val = self.compute_iscc_digest(normalized_pixels)
+        return hash_val
 
     def extract_batch(
         self,
@@ -132,8 +157,31 @@ class DctIsccHasher(BaseHasher):
             - Preserves exact input ordering (`hashes[i]` corresponds to `image_paths[i]`).
             - `hashes.dtype == np.uint64` and `hashes.shape == (len(image_paths),)`.
         """
-        raise NotImplementedError("Assigned to Member 2")
 
+        paths = [Path(path) for path in image_paths]
+        hashes: list[Hash64] = []
+
+        if len(paths) == 0:
+            return np.empty((0,), dtype=np.uint64)
+
+        if num_workers is None or num_workers <= 0:
+            num_workers = os.cpu_count() if os.cpu_count() is not None else 1
+
+        num_workers = min(num_workers, len(paths))
+
+        if num_workers == 1:
+            hashes = [self.extract_hash(path) for path in paths]
+        else:
+            chunksize = max(1, len(paths) // (num_workers * 4))
+
+            with ProcessPoolExecutor(max_workers=num_workers) as executor:
+                hashes = list(executor.map(self.extract_hash,
+                                           paths,
+                                           chunksize=chunksize,
+                                           )
+                              )
+
+        return np.ascontiguousarray(hashes, dtype=np.uint64)
 
 #: Alias emphasizing ISO 24138 ISCC Image-Code as the primary Layer 1 hasher.
 IsccImageHasher = DctIsccHasher

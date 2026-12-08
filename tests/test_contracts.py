@@ -19,6 +19,7 @@ from typing import Sequence
 import numpy as np
 import pytest
 import yaml
+from iscc_core import soft_hash_image_v0
 
 from src.baselines import BinaryHNSWIndex, HammingLSHIndex, LinearScanIndex
 from src.core.interfaces import BaseHammingIndex, BaseHasher
@@ -361,22 +362,69 @@ def test_member2_hasher_interface_and_signatures(hasher_cls: type[BaseHasher], t
         "num_workers",
     ]
 
-    with pytest.raises(NotImplementedError, match="Member 2"):
-        instance.extract_hash(tmp_path / "query.jpg")
-    with pytest.raises(NotImplementedError, match="Member 2"):
-        instance.extract_batch([tmp_path / "query.jpg"])
-
 
 def test_member2_iscc_helper_stubs(tmp_path: Path) -> None:
     """Verify Member 2 ISO 24138 ISCC Image-Code helper signatures."""
     hasher = DctIsccHasher()
     assert hasher.name == "iscc_image_v0"
-    dummy_pixels = np.zeros(32 * 32, dtype=np.uint8)
 
-    with pytest.raises(NotImplementedError, match="Member 2"):
-        hasher.normalize_image(tmp_path / "sample.jpg")
-    with pytest.raises(NotImplementedError, match="Member 2"):
-        hasher.compute_iscc_digest(dummy_pixels)
+    # normalize_image()
+    image_path = tmp_path / "sample.png"
+    from PIL import Image
+    Image.new("RGB", (64, 64), "white").save(image_path)
+
+    normalized_pixels = hasher.normalize_image(tmp_path / "sample.png")
+    assert normalized_pixels.shape == (1024,)
+    assert normalized_pixels.dtype == np.uint8
+    assert normalized_pixels.flags.c_contiguous
+    assert np.array_equal(normalized_pixels, hasher.normalize_image(image_path))
+
+    # compute_iscc_digest()
+    hash_val = hasher.compute_iscc_digest(normalized_pixels)
+    hash_val_copy = hasher.compute_iscc_digest(normalized_pixels.copy())
+    hash_digest = soft_hash_image_v0(normalized_pixels)
+    expected = np.uint64(int.from_bytes(hash_digest, byteorder="big", signed=False))
+
+    assert isinstance(hash_val, Hash64)
+    assert hash_val == hasher.compute_iscc_digest(normalized_pixels)
+    assert hash_val == expected
+    assert hash_val == hash_val_copy
+
+    # extract_hash()
+    Image.new("RGB", (64, 64), "blue").save(image_path)
+
+    hasher = DctIsccHasher()
+
+    first = hasher.extract_hash(image_path)
+    normalized_pixels = hasher.normalize_image(image_path)
+    second = hasher.compute_iscc_digest(normalized_pixels)
+
+    assert isinstance(first, np.uint64)
+    assert first == second
+
+    # extract_batch()
+    hasher = DctIsccHasher()
+    paths = []
+
+    for index, color in enumerate(["red", "green", "blue"]):
+        path = tmp_path / f"image_{index}.png"
+        Image.new("RGB", (64, 64), color).save(path)
+        paths.append(path)
+
+    batch_empty = hasher.extract_batch([])
+    batch_multiprocessing = hasher.extract_batch(paths, num_workers=2)
+    batch_computed = np.ascontiguousarray([hasher.extract_hash(path) for path in paths], dtype=np.uint64)
+
+    assert batch_empty.shape == (0,)
+    assert batch_empty.dtype == np.uint64
+    assert batch_empty.flags.c_contiguous
+
+    assert batch_multiprocessing.shape == (len(paths),)
+    assert batch_multiprocessing.dtype == np.uint64
+    assert batch_multiprocessing.flags.c_contiguous
+
+    assert np.array_equal(batch_multiprocessing, batch_computed)
+
     with pytest.raises(NotImplementedError, match="Member 2"):
         hasher.encode_iscc_code(np.uint64(0x0123456789ABCDEF))
 
