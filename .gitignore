@@ -40,3 +40,6 @@ coverage.xml
 *.log
 *.tmp
 *.bak
+
+# Documentation artifacts
+docs/
