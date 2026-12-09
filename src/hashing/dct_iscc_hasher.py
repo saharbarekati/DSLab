@@ -101,7 +101,8 @@ class DctIsccHasher(BaseHasher):
             - Matches `iscc_core.soft_hash_image_v0(pixels)` (8 bytes -> `np.uint64`).
             - Return type is strictly `np.uint64`.
         """
-        hash_digest = soft_hash_image_v0(normalized_pixels)
+        # Convert uint8 array to Python int list to avoid uint8 scalar overflow in iscc_core.alg_dct
+        hash_digest = soft_hash_image_v0(normalized_pixels.tolist())
         hash_val = np.uint64(int.from_bytes(hash_digest, byteorder='big', signed=False))
         return hash_val
 

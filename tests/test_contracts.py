@@ -382,7 +382,7 @@ def test_member2_iscc_helper_stubs(tmp_path: Path) -> None:
     # compute_iscc_digest()
     hash_val = hasher.compute_iscc_digest(normalized_pixels)
     hash_val_copy = hasher.compute_iscc_digest(normalized_pixels.copy())
-    hash_digest = soft_hash_image_v0(normalized_pixels)
+    hash_digest = soft_hash_image_v0(normalized_pixels.tolist())
     expected = np.uint64(int.from_bytes(hash_digest, byteorder="big", signed=False))
 
     assert isinstance(hash_val, Hash64)
